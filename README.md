@@ -1,4 +1,4 @@
-# Spotify search for Tessera (version 0.1.0)
+# Spotify search for Tessera (version 0.1.1)
 
 > Needs a Spotify **Premium** account and the **SpotifyPlus** integration in Home Assistant. One script in the
 > terminal sets up the rest.

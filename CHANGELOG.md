@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.1 - 2026-12-18
+- Fix: the build on the ESP32 stopped at the speakers page (a size LVGL gives as a long).
+
 ## 0.1.0 - 2026-12-18
 - First version: live search of songs, artists, albums and playlists with covers, on a card as wide as the screen.
 - A song tapped: Artist mix (the song, then more of the same artist), Just this song, or Add to queue; Go to album.

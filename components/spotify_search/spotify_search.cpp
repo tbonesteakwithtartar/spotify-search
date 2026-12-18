@@ -1456,7 +1456,7 @@ class MusicView : public Canvas {
         recolor(r.sub, sp.grouped ? theme::INK_SOFT : theme::MUTED);
         tui::set_text(r.value, std::to_string(sp.volume));
         repaint(r.box, sp.chosen ? GOOD : OUTLINE);
-        lv_obj_set_style_radius(r.box, std::max(2, lv_obj_get_width(r.box) / 4), 0);
+        lv_obj_set_style_radius(r.box, std::max<int>(2, static_cast<int>(lv_obj_get_width(r.box)) / 4), 0);
         visible(r.tick, sp.chosen);
       } else {
         const Other &o = s.others[at - s.sonos_count];
