@@ -1,0 +1,780 @@
+# Spotify search for Tessera, version 0.1.0: the Home Assistant side.
+#
+# This file goes to /homeassistant/packages/spotify_search.yaml (install.sh puts it there). Do not edit it: running
+# install.sh again replaces it with the newest version. It needs the SpotifyPlus integration with a Premium account.
+#
+# What it holds:
+#   script.spotify_search_find      a search (all kinds at once, or one kind with paging), for the screen's list
+#   script.spotify_search_open      the songs of an album or playlist, or the albums of an artist
+#   script.spotify_search_library   your playlists, saved albums and followed artists, to pin
+#   script.spotify_search_pins      the four pinned items every screen shows
+#   script.spotify_search_pin       pin something, or clear a place
+#   script.spotify_search_play      play a song (alone, as an artist mix, or into the queue), an album, playlist, artist
+#   script.spotify_search_speakers  the speakers: Sonos (to group) and other Spotify Connect devices
+#   script.spotify_search_speaker   group Sonos speakers, move the music to another speaker, all-speakers volume
+#   sensor.spotify_search_pinned    keeps the pins, also through a restart
+#
+# Every script finds the SpotifyPlus player by itself; a screen may name one with `player`.
+#
+# The answers are kept small on purpose: a Tessera screen takes about 3 KB per answer and cuts texts at 48 bytes, so
+# names are cut at 40 characters, Spotify ids go without their "spotify:track:" part, and a cover is only the id of
+# its picture (the screen asks https://i.scdn.co/image/<id>).
+
+template:
+  - trigger:
+      - trigger: event
+        event_type: spotify_search_pin
+    sensor:
+      - name: Spotify search pinned
+        unique_id: spotify_search_pinned
+        icon: mdi:pin
+        state: "{{ now().timestamp() | int }}"
+        attributes:
+          pins: >-
+            {%- set old = this.attributes.pins if (this is defined and this.attributes is defined
+                and this.attributes.pins is defined and this.attributes.pins is list) else [] -%}
+            {%- set slot = (trigger.event.data.slot | default(0) | int(0)) - 1 -%}
+            {%- set d = trigger.event.data -%}
+            {%- set ns = namespace(out=[]) -%}
+            {%- for i in range(4) -%}
+              {%- set cur = old[i] if (old | length > i and old[i] is mapping) else {} -%}
+              {%- if i == slot -%}
+                {%- if (d.u | default('') | string) != '' -%}
+                  {%- set ns.out = ns.out + [{
+                      'k': (d.k | default('p') | string)[:1],
+                      'u': (d.u | string)[:40],
+                      't': (d.t | default('') | string)[:40],
+                      's': (d.s | default('') | string)[:40],
+                      'i': (d.i | default('') | string)[:44]}] -%}
+                {%- else -%}
+                  {%- set ns.out = ns.out + [{}] -%}
+                {%- endif -%}
+              {%- else -%}
+                {%- set ns.out = ns.out + [cur] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.out }}
+
+script:
+  # ---- Search -------------------------------------------------------------------------------------------------------
+  # Answers {q, y, o, m, r}: the words, the kind, the offset, m 1 when there is a next page, and r the rows.
+  # A row: k (t song, a album, r artist, p playlist), t (name), s (second line), u (id), i (cover), and for a song
+  # d (seconds), e (1 explicit) and b (its album's id).
+  spotify_search_find:
+    alias: "Spotify search: find"
+    icon: mdi:music
+    mode: parallel
+    max: 20
+    fields:
+      player:
+        name: Player
+        description: The SpotifyPlus player; found by itself when left out.
+        selector:
+          entity:
+            domain: media_player
+      q:
+        name: Words
+        required: true
+        selector:
+          text:
+      type:
+        name: Kind
+        description: all, track, album, artist or playlist.
+        default: all
+        selector:
+          text:
+      offset:
+        name: Offset
+        default: 0
+        selector:
+          number:
+            min: 0
+            max: 990
+            mode: box
+    sequence:
+      - variables:
+          p: &player >-
+            {{ player if (player is defined and player | string | length > 0)
+               else (integration_entities('spotifyplus') | select('match', 'media_player\.') | list | first
+                     | default('')) }}
+          y: "{{ (type | default('all') | string) if (type is defined and type) else 'all' }}"
+          o: "{{ offset | int(0) if offset is defined else 0 }}"
+          words: "{{ (q | default('') | string | trim)[:80] }}"
+      - if:
+          - condition: template
+            value_template: "{{ words | length < 2 or p == '' or y not in ['all', 'track', 'album', 'artist', 'playlist'] }}"
+        then:
+          - variables:
+              out:
+                q: "{{ words }}"
+                y: "{{ y }}"
+                o: 0
+                m: 0
+                r: []
+          - stop: Nothing to search
+            response_variable: out
+      - if:
+          - condition: template
+            value_template: "{{ y == 'all' }}"
+        then:
+          - action: spotifyplus.search_all
+            data:
+              entity_id: "{{ p }}"
+              criteria: "{{ words }}"
+              criteria_type: track,artist,album,playlist
+              limit_total: 3
+            response_variable: res
+          - &search_answer
+            variables:
+              out:
+                q: "{{ words }}"
+                y: "{{ y }}"
+                o: "{{ o }}"
+                m: >-
+                  {%- set page = res.result if (res is defined and res.result is defined) else {} -%}
+                  {{ 1 if (y != 'all' and page.next is defined and page.next) else 0 }}
+                r: >-
+                  {%- set page = res.result if (res is defined and res.result is defined) else {} -%}
+                  {%- if y == 'all' -%}
+                    {%- set groups = [
+                        ['t', page.tracks['items'] if (page.tracks is defined and page.tracks) else []],
+                        ['r', page.artists['items'] if (page.artists is defined and page.artists) else []],
+                        ['a', page.albums['items'] if (page.albums is defined and page.albums) else []],
+                        ['p', page.playlists['items'] if (page.playlists is defined and page.playlists) else []]] -%}
+                  {%- else -%}
+                    {%- set groups = [[{'track': 't', 'album': 'a', 'artist': 'r', 'playlist': 'p'}[y],
+                        page['items'] if ('items' in page and page['items']) else []]] -%}
+                  {%- endif -%}
+                  {%- set ns = namespace(r=[]) -%}
+                  {%- for g in groups -%}
+                    {%- for x in g[1] if x and x.id is defined -%}
+                      {%- set im = x.album.images if (g[0] == 't' and x.album is defined and x.album.images is defined)
+                          else (x.images if (x.images is defined and x.images) else []) -%}
+                      {%- set iu = ((im[1].url if im | length > 1 else (im[0].url if im | length > 0 else '')) or '') | string -%}
+                      {%- set iid = iu.split('/image/')[1] if '/image/' in iu else '' -%}
+                      {%- set names = (x.artists | default([]) | map(attribute='name') | join(', ')) -%}
+                      {%- if g[0] == 't' -%}
+                        {%- set ns.r = ns.r + [{'k': 't', 't': (x.name or '')[:40], 's': names[:40], 'u': x.id,
+                            'i': iid, 'd': ((x.duration_ms | default(0) | int(0)) // 1000),
+                            'e': 1 if x.explicit | default(false) else 0,
+                            'b': (x.album.id if (x.album is defined and x.album.id is defined) else '')}] -%}
+                      {%- elif g[0] == 'a' -%}
+                        {%- set ns.r = ns.r + [{'k': 'a', 't': (x.name or '')[:40],
+                            's': (names ~ ((', ' ~ (x.release_date | string)[:4]) if x.release_date is defined and x.release_date else ''))[:40],
+                            'u': x.id, 'i': iid}] -%}
+                      {%- elif g[0] == 'r' -%}
+                        {%- set ns.r = ns.r + [{'k': 'r', 't': (x.name or '')[:40], 's': '', 'u': x.id, 'i': iid}] -%}
+                      {%- else -%}
+                        {%- set owner = (x.owner.display_name if (x.owner is defined and x.owner and x.owner.display_name is defined) else '') or '' -%}
+                        {%- set ns.r = ns.r + [{'k': 'p', 't': (x.name or '')[:40], 's': owner[:40], 'u': x.id, 'i': iid}] -%}
+                      {%- endif -%}
+                    {%- endfor -%}
+                  {%- endfor -%}
+                  {{ ns.r[:12] }}
+          - &answer
+            stop: Found
+            response_variable: out
+        else:
+          - action: "spotifyplus.search_{{ y }}s"
+            data:
+              entity_id: "{{ p }}"
+              criteria: "{{ words }}"
+              limit: 10
+              offset: "{{ o }}"
+            response_variable: res
+          - *search_answer
+          - *answer
+
+  # ---- Open ---------------------------------------------------------------------------------------------------------
+  # k: a (an album: its songs), p (a playlist: its songs, only your own; Spotify hides the songs of others' playlists)
+  # or r (an artist: albums and singles). Answers {k, u, o, m, r, x}: x 1 when Spotify gave no songs to show.
+  spotify_search_open:
+    alias: "Spotify search: open"
+    icon: mdi:music
+    mode: parallel
+    max: 20
+    fields:
+      player:
+        name: Player
+        selector:
+          entity:
+            domain: media_player
+      k:
+        name: Kind
+        description: a (album), p (playlist) or r (artist).
+        required: true
+        selector:
+          text:
+      u:
+        name: Id
+        required: true
+        selector:
+          text:
+      offset:
+        name: Offset
+        default: 0
+        selector:
+          number:
+            min: 0
+            max: 990
+            mode: box
+    sequence:
+      - variables:
+          p: *player
+          kind: "{{ (k | default('') | string)[:1] }}"
+          id: "{{ (u | default('') | string)[:40] }}"
+          o: "{{ offset | int(0) if offset is defined else 0 }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ kind == 'a' }}"
+            sequence:
+              # One call gives the album's name, cover and its first 50 songs; the screen asks ten at a time.
+              - action: spotifyplus.get_album
+                continue_on_error: true
+                data:
+                  entity_id: "{{ p }}"
+                  album_id: "{{ id }}"
+                response_variable: res
+              - variables:
+                  out:
+                    k: a
+                    u: "{{ id }}"
+                    o: "{{ o }}"
+                    h: >-
+                      {%- set al = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+                      {%- set im = al.images if (al.images is defined and al.images) else [] -%}
+                      {%- set iu = ((im[1].url if im | length > 1 else (im[0].url if im | length > 0 else '')) or '') | string -%}
+                      {{ {'t': (al.name | default('') or '')[:40],
+                          's': ((al.artists | default([]) | map(attribute='name') | join(', '))
+                                ~ ((', ' ~ (al.release_date | string)[:4]) if al.release_date is defined and al.release_date else ''))[:40],
+                          'i': (iu.split('/image/')[1] if '/image/' in iu else '')} }}
+                    m: >-
+                      {%- set al = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+                      {%- set all = al.tracks['items'] if (al.tracks is defined and al.tracks and 'items' in al.tracks) else [] -%}
+                      {{ 1 if all | length > o + 10 else 0 }}
+                    x: >-
+                      {%- set al = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+                      {{ 0 if (al.tracks is defined and al.tracks and 'items' in al.tracks and al.tracks['items']) else 1 }}
+                    r: >-
+                      {%- set al = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+                      {%- set all = al.tracks['items'] if (al.tracks is defined and al.tracks and 'items' in al.tracks) else [] -%}
+                      {%- set ns = namespace(r=[]) -%}
+                      {%- for x in all[o:o + 10] if x and x.id is defined and x.id -%}
+                        {%- set ns.r = ns.r + [{'k': 't', 't': (x.name or '')[:40],
+                            's': (x.artists | default([]) | map(attribute='name') | join(', '))[:40], 'u': x.id, 'i': '',
+                            'd': ((x.duration_ms | default(0) | int(0)) // 1000),
+                            'e': 1 if x.explicit | default(false) else 0, 'b': id}] -%}
+                      {%- endfor -%}
+                      {{ ns.r }}
+              - *answer
+          - conditions:
+              - condition: template
+                value_template: "{{ kind == 'p' }}"
+            sequence:
+              - action: spotifyplus.get_playlist_items
+                continue_on_error: true
+                data:
+                  entity_id: "{{ p }}"
+                  playlist_id: "{{ id }}"
+                  limit: 10
+                  offset: "{{ o }}"
+                response_variable: res
+              - &open_answer
+                variables:
+                  out:
+                    k: "{{ kind }}"
+                    u: "{{ id }}"
+                    o: "{{ o }}"
+                    m: >-
+                      {%- set page = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+                      {{ 1 if (page.next is defined and page.next) else 0 }}
+                    x: >-
+                      {%- set page = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+                      {{ 0 if ('items' in page and page['items']) else 1 }}
+                    r: >-
+                      {%- set page = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+                      {%- set ns = namespace(r=[]) -%}
+                      {%- for row in (page['items'] if ('items' in page and page['items']) else []) -%}
+                        {%- set x = (row.track if (kind == 'p' and row.track is defined) else row) -%}
+                        {%- if x and x.id is defined and x.id -%}
+                          {%- set names = (x.artists | default([]) | map(attribute='name') | join(', ')) -%}
+                          {%- if kind == 'r' -%}
+                            {%- set im = x.images if (x.images is defined and x.images) else [] -%}
+                            {%- set iu = ((im[1].url if im | length > 1 else (im[0].url if im | length > 0 else '')) or '') | string -%}
+                            {%- set ns.r = ns.r + [{'k': 'a', 't': (x.name or '')[:40],
+                                's': (((x.release_date | default('') | string)[:4]) ~ ((', ' ~ x.album_type) if x.album_type is defined and x.album_type else ''))[:40],
+                                'u': x.id, 'i': (iu.split('/image/')[1] if '/image/' in iu else '')}] -%}
+                          {%- else -%}
+                            {%- set im = x.album.images if (x.album is defined and x.album.images is defined) else [] -%}
+                            {%- set iu = ((im[1].url if im | length > 1 else (im[0].url if im | length > 0 else '')) or '') | string -%}
+                            {%- set ns.r = ns.r + [{'k': 't', 't': (x.name or '')[:40], 's': names[:40], 'u': x.id,
+                                'i': (iu.split('/image/')[1] if '/image/' in iu else ''),
+                                'd': ((x.duration_ms | default(0) | int(0)) // 1000),
+                                'e': 1 if x.explicit | default(false) else 0,
+                                'b': (x.album.id if (x.album is defined and x.album.id is defined) else (id if kind == 'a' else ''))}] -%}
+                          {%- endif -%}
+                        {%- endif -%}
+                      {%- endfor -%}
+                      {{ ns.r[:10] }}
+              - *answer
+          - conditions:
+              - condition: template
+                value_template: "{{ kind == 'r' }}"
+            sequence:
+              - action: spotifyplus.get_artist_albums
+                continue_on_error: true
+                data:
+                  entity_id: "{{ p }}"
+                  artist_id: "{{ id }}"
+                  include_groups: album,single
+                  limit: 10
+                  offset: "{{ o }}"
+                response_variable: res
+              - *open_answer
+              - *answer
+      - variables:
+          out:
+            k: "{{ kind }}"
+            u: "{{ id }}"
+            o: 0
+            m: 0
+            x: 1
+            r: []
+      - stop: Nothing to open
+        response_variable: out
+
+  # ---- Library ------------------------------------------------------------------------------------------------------
+  # k: playlists, albums or artists. Answers {k, o, m, r} with rows as a search's.
+  spotify_search_library:
+    alias: "Spotify search: library"
+    icon: mdi:music
+    mode: parallel
+    max: 10
+    fields:
+      player:
+        name: Player
+        selector:
+          entity:
+            domain: media_player
+      k:
+        name: Kind
+        description: playlists, albums or artists.
+        required: true
+        selector:
+          text:
+      offset:
+        name: Offset
+        default: 0
+        selector:
+          number:
+            min: 0
+            max: 40
+            mode: box
+    sequence:
+      - variables:
+          p: *player
+          kind: "{{ k | default('playlists') | string }}"
+          o: "{{ offset | int(0) if offset is defined else 0 }}"
+      - action: >-
+          {{ {'albums': 'spotifyplus.get_album_favorites', 'artists': 'spotifyplus.get_artists_followed'}.get(kind,
+              'spotifyplus.get_playlist_favorites') }}
+        continue_on_error: true
+        data:
+          entity_id: "{{ p }}"
+          limit_total: 50
+        response_variable: res
+      - variables:
+          out:
+            k: "{{ kind }}"
+            o: "{{ o }}"
+            m: >-
+              {%- set page = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+              {%- set all = page['items'] if ('items' in page and page['items']) else [] -%}
+              {{ 1 if all | length > o + 10 else 0 }}
+            r: >-
+              {%- set page = res.result if (res is defined and res is mapping and res.result is defined) else {} -%}
+              {%- set all = page['items'] if ('items' in page and page['items']) else [] -%}
+              {%- set ns = namespace(r=[]) -%}
+              {%- for row in all[o:o + 10] -%}
+                {%- set x = (row.album if (kind == 'albums' and row.album is defined) else row) -%}
+                {%- if x and x.id is defined and x.id -%}
+                  {%- set im = x.images if (x.images is defined and x.images) else [] -%}
+                  {%- set iu = ((im[1].url if im | length > 1 else (im[0].url if im | length > 0 else '')) or '') | string -%}
+                  {%- set iid = iu.split('/image/')[1] if '/image/' in iu else '' -%}
+                  {%- if kind == 'albums' -%}
+                    {%- set ns.r = ns.r + [{'k': 'a', 't': (x.name or '')[:40],
+                        's': (x.artists | default([]) | map(attribute='name') | join(', '))[:40], 'u': x.id, 'i': iid}] -%}
+                  {%- elif kind == 'artists' -%}
+                    {%- set ns.r = ns.r + [{'k': 'r', 't': (x.name or '')[:40], 's': '', 'u': x.id, 'i': iid}] -%}
+                  {%- else -%}
+                    {%- set owner = (x.owner.display_name if (x.owner is defined and x.owner and x.owner.display_name is defined) else '') or '' -%}
+                    {%- set ns.r = ns.r + [{'k': 'p', 't': (x.name or '')[:40], 's': owner[:40], 'u': x.id, 'i': iid}] -%}
+                  {%- endif -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {{ ns.r }}
+      - stop: Library
+        response_variable: out
+
+  # ---- Pins ---------------------------------------------------------------------------------------------------------
+  spotify_search_pins:
+    alias: "Spotify search: pins"
+    icon: mdi:pin
+    mode: parallel
+    max: 20
+    sequence:
+      - variables:
+          out:
+            p: >-
+              {%- set pins = state_attr('sensor.spotify_search_pinned', 'pins') -%}
+              {{ pins if pins is list else [] }}
+      - stop: Pins
+        response_variable: out
+
+  # slot 1 to 4; u empty clears it. k: p (playlist), a (album), r (artist) or l (Liked songs).
+  spotify_search_pin:
+    alias: "Spotify search: pin"
+    icon: mdi:pin
+    mode: queued
+    max: 20
+    fields:
+      slot:
+        name: Place
+        required: true
+        selector:
+          number:
+            min: 1
+            max: 4
+      k:
+        name: Kind
+        selector:
+          text:
+      u:
+        name: Id
+        selector:
+          text:
+      t:
+        name: Name
+        selector:
+          text:
+      s:
+        name: Second line
+        selector:
+          text:
+      i:
+        name: Cover
+        selector:
+          text:
+    sequence:
+      - event: spotify_search_pin
+        event_data:
+          slot: "{{ slot | int(0) }}"
+          k: "{{ k | default('p') }}"
+          u: "{{ u | default('') }}"
+          t: "{{ t | default('') }}"
+          s: "{{ s | default('') }}"
+          i: "{{ i | default('') }}"
+
+  # ---- Play ---------------------------------------------------------------------------------------------------------
+  # mode: track (just this song), mix (this song, then more of the same artist), queue (after what plays now),
+  # context (an album, playlist or artist from the start), shuffle (the same, shuffled), queue_album, liked.
+  # Without a speaker it plays where Spotify plays now, or on SpotifyPlus's default speaker when nothing plays.
+  spotify_search_play:
+    alias: "Spotify search: play"
+    icon: mdi:play
+    mode: queued
+    max: 10
+    fields:
+      player:
+        name: Player
+        selector:
+          entity:
+            domain: media_player
+      mode:
+        name: How
+        required: true
+        selector:
+          text:
+      k:
+        name: Kind
+        selector:
+          text:
+      u:
+        name: Id
+        selector:
+          text:
+      artist:
+        name: Artist
+        description: For an artist mix, the artist's name.
+        selector:
+          text:
+    sequence:
+      - variables:
+          p: *player
+          how: "{{ mode | default('track') | string }}"
+          kind: "{{ (k | default('t') | string)[:1] }}"
+          id: "{{ (u | default('') | string)[:40] }}"
+          who: "{{ (artist | default('') | string).split(',')[0] | trim }}"
+          context: >-
+            {{ 'spotify:' ~ {'a': 'album', 'p': 'playlist', 'r': 'artist', 't': 'track'}.get(kind, 'album') ~ ':' ~ id }}
+      - condition: template
+        value_template: "{{ p != '' and (id != '' or how == 'liked') }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ how in ['track', 'mix'] }}"
+            sequence:
+              - action: spotifyplus.player_media_play_tracks
+                data:
+                  entity_id: "{{ p }}"
+                  uris: "spotify:track:{{ id }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ how == 'mix' and who != '' }}"
+                then:
+                  - action: spotifyplus.search_tracks
+                    continue_on_error: true
+                    data:
+                      entity_id: "{{ p }}"
+                      criteria: 'artist:"{{ who }}"'
+                      limit: 10
+                    response_variable: more
+                  - variables:
+                      next_songs: >-
+                        {%- set page = more.result if (more is defined and more is mapping and more.result is defined) else {} -%}
+                        {%- set rows = page['items'] if ('items' in page and page['items']) else [] -%}
+                        {{ (rows | selectattr('uri', 'defined') | map(attribute='uri')
+                            | reject('eq', 'spotify:track:' ~ id) | list)[:9] }}
+                  - if:
+                      - condition: template
+                        value_template: "{{ next_songs | length > 0 }}"
+                    then:
+                      - action: spotifyplus.add_player_queue_items
+                        continue_on_error: true
+                        data:
+                          entity_id: "{{ p }}"
+                          uris: "{{ next_songs | join(',') }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ how == 'queue' }}"
+            sequence:
+              - action: spotifyplus.add_player_queue_items
+                data:
+                  entity_id: "{{ p }}"
+                  uris: "spotify:track:{{ id }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ how == 'queue_album' }}"
+            sequence:
+              - action: spotifyplus.get_album_tracks
+                data:
+                  entity_id: "{{ p }}"
+                  album_id: "{{ id }}"
+                  limit_total: 50
+                response_variable: songs
+              - action: spotifyplus.add_player_queue_items
+                data:
+                  entity_id: "{{ p }}"
+                  uris: >-
+                    {%- set rows = songs.result['items'] if (songs.result is defined and 'items' in songs.result) else [] -%}
+                    {{ rows | selectattr('uri', 'defined') | map(attribute='uri') | join(',') }}
+          - conditions:
+              - condition: template
+                value_template: "{{ how in ['context', 'shuffle'] }}"
+            sequence:
+              - action: spotifyplus.player_media_play_context
+                data:
+                  entity_id: "{{ p }}"
+                  context_uri: "{{ context }}"
+                  shuffle: "{{ how == 'shuffle' }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ how == 'liked' }}"
+            sequence:
+              - action: spotifyplus.player_media_play_track_favorites
+                data:
+                  entity_id: "{{ p }}"
+                  shuffle: true
+
+  # ---- Speakers -----------------------------------------------------------------------------------------------------
+  # Answers {c, pv, s, o}: c the speaker Spotify plays on now, pv its volume (0 to 100); s the Sonos speakers
+  # (e entity, n name, v volume, g 1 in the group that plays); o the other Spotify Connect speakers (n name, a 1 active).
+  spotify_search_speakers:
+    alias: "Spotify search: speakers"
+    icon: mdi:speaker-multiple
+    mode: parallel
+    max: 20
+    fields:
+      player:
+        name: Player
+        selector:
+          entity:
+            domain: media_player
+    sequence:
+      - variables:
+          p: *player
+      - action: spotifyplus.get_spotify_connect_devices
+        continue_on_error: true
+        data:
+          entity_id: "{{ p }}"
+          refresh: false
+        response_variable: devices
+      - variables:
+          out:
+            c: "{{ (state_attr(p, 'source') or '') | string | truncate(28, true, '') }}"
+            pv: "{{ ((state_attr(p, 'volume_level') | float(0)) * 100) | round(0) | int }}"
+            s: >-
+              {%- set src = (state_attr(p, 'source') or '') | string | lower -%}
+              {%- set sonos = integration_entities('sonos') | select('match', 'media_player\.') | list -%}
+              {%- set ns = namespace(lead='', r=[]) -%}
+              {%- for e in sonos if (state_attr(e, 'friendly_name') or '') | lower == src and src != '' -%}
+                {%- if ns.lead == '' -%}{%- set ns.lead = e -%}{%- endif -%}
+              {%- endfor -%}
+              {%- set members = (state_attr(ns.lead, 'group_members') or [ns.lead]) if ns.lead else [] -%}
+              {%- for e in sonos if states(e) not in ['unavailable', 'unknown'] -%}
+                {%- set ns.r = ns.r + [{'e': e, 'n': (state_attr(e, 'friendly_name') or e)[:28],
+                    'v': ((state_attr(e, 'volume_level') | float(0)) * 100) | round(0) | int,
+                    'g': 1 if e in members else 0}] -%}
+              {%- endfor -%}
+              {{ ns.r[:8] }}
+            o: >-
+              {%- set src = (state_attr(p, 'source') or '') | string -%}
+              {%- set sonos_names = integration_entities('sonos') | select('match', 'media_player\.')
+                  | map('state_attr', 'friendly_name') | select('string') | map('lower') | list -%}
+              {%- set found = devices.result.Items if (devices is defined and devices is mapping and devices.result is defined
+                  and devices.result.Items is defined) else [] -%}
+              {%- set ns = namespace(r=[]) -%}
+              {%- for d in found if d.Name is defined and not (d.IsSonos | default(false))
+                  and (d.Name | lower) not in sonos_names -%}
+                {%- set ns.r = ns.r + [{'n': d.Name[:28], 'a': 1 if d.Name == src else 0}] -%}
+              {%- endfor -%}
+              {{ ns.r[:6] }}
+      - stop: Speakers
+        response_variable: out
+
+  # op: group (members: the Sonos speakers to play on, in the order of the list; the one that plays now leads),
+  # other (device: the name of another Spotify Connect speaker), all (step: the volume of every speaker of the group
+  # up or down, in percent).
+  spotify_search_speaker:
+    alias: "Spotify search: speaker"
+    icon: mdi:speaker-multiple
+    mode: queued
+    max: 10
+    fields:
+      player:
+        name: Player
+        selector:
+          entity:
+            domain: media_player
+      op:
+        name: What
+        required: true
+        selector:
+          text:
+      members:
+        name: Sonos speakers
+        description: Entity ids, a list or separated by commas.
+        selector:
+          text:
+      device:
+        name: Speaker
+        selector:
+          text:
+      step:
+        name: Step
+        default: 10
+        selector:
+          number:
+            min: -50
+            max: 50
+    sequence:
+      - variables:
+          p: *player
+          what: "{{ op | default('') | string }}"
+          src: "{{ (state_attr(p, 'source') or '') | string }}"
+          sonos: "{{ integration_entities('sonos') | select('match', 'media_player\\.') | list }}"
+          playing_on: >-
+            {%- set ns = namespace(lead='') -%}
+            {%- for e in integration_entities('sonos') | select('match', 'media_player\.')
+                if (state_attr(e, 'friendly_name') or '') | lower == src | lower and src != '' -%}
+              {%- if ns.lead == '' -%}{%- set ns.lead = e -%}{%- endif -%}
+            {%- endfor -%}
+            {{ ns.lead }}
+          chosen: >-
+            {%- set raw = members if (members is defined and members is list) else
+                (members | default('') | string).split(',') -%}
+            {%- set all = integration_entities('sonos') -%}
+            {{ raw | map('trim') | select('in', all) | list }}
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ what == 'group' and chosen | length > 0 }}"
+            sequence:
+              - variables:
+                  lead: "{{ playing_on if playing_on in chosen else chosen[0] }}"
+                  others: "{{ chosen | reject('eq', playing_on if playing_on in chosen else chosen[0]) | list }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ lead != playing_on }}"
+                then:
+                  - action: spotifyplus.player_transfer_playback
+                    continue_on_error: true
+                    data:
+                      entity_id: "{{ p }}"
+                      device_id: "{{ state_attr(lead, 'friendly_name') }}"
+                      play: true
+              # Take out of the group what is no longer ticked.
+              - repeat:
+                  for_each: >-
+                    {{ (state_attr(lead, 'group_members') or []) | reject('eq', lead) | reject('in', chosen) | list }}
+                  sequence:
+                    - action: media_player.unjoin
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ repeat.item }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ others | length > 0 }}"
+                then:
+                  - action: media_player.join
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ lead }}"
+                    data:
+                      group_members: "{{ others }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ what == 'other' and (device | default('') | string) != '' }}"
+            sequence:
+              - action: spotifyplus.player_transfer_playback
+                data:
+                  entity_id: "{{ p }}"
+                  device_id: "{{ device }}"
+                  play: true
+          - conditions:
+              - condition: template
+                value_template: "{{ what == 'all' and playing_on != '' }}"
+            sequence:
+              - repeat:
+                  for_each: "{{ state_attr(playing_on, 'group_members') or [playing_on] }}"
+                  sequence:
+                    - action: media_player.volume_set
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ repeat.item }}"
+                      data:
+                        volume_level: >-
+                          {{ [[(state_attr(repeat.item, 'volume_level') | float(0)) + (step | int(10)) / 100, 0] | max, 1]
+                             | min | round(2) }}
+          - conditions:
+              - condition: template
+                value_template: "{{ what == 'all' and playing_on == '' }}"
+            sequence:
+              - action: media_player.volume_set
+                continue_on_error: true
+                target:
+                  entity_id: "{{ p }}"
+                data:
+                  volume_level: >-
+                    {{ [[(state_attr(p, 'volume_level') | float(0)) + (step | int(10)) / 100, 0] | max, 1] | min | round(2) }}

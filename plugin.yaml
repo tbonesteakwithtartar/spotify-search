@@ -1,0 +1,25 @@
+# What a screen gets when it takes this plugin: the component, and its two settings, kept on the screen and shown in
+# Home Assistant, on the screen's settings page and in the editor.
+select:
+  - platform: template
+    id: spotify_search_pause
+    name: "Spotify search pause"
+    icon: mdi:timer-sand
+    optimistic: true
+    restore_value: true
+    options: ["0.3 s", "0.6 s", "1 s"]
+    initial_option: "0.6 s"
+    entity_category: config
+
+switch:
+  - platform: template
+    id: spotify_search_explicit
+    name: "Spotify search explicit"
+    icon: mdi:alpha-e-box-outline
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    entity_category: config
+
+spotify_search:
+  pause: spotify_search_pause
+  explicit: spotify_search_explicit

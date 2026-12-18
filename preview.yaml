@@ -1,0 +1,78 @@
+# What the bench shows (docs/PREVIEW.md of the plugins repository): the tile with music playing on the Sonos in the
+# living room, and with the player off; the card with four pins, a search and the speakers.
+tiles:
+  - tile: player
+    name: Music
+    entity: media_player.spotifyplus_tbone
+  - tile: player
+    name: Off
+    entity: media_player.spotifyplus_off
+    sizes: [2x2]
+
+cards:
+  - { card: music, entity: media_player.spotifyplus_tbone }
+
+states:
+  media_player.spotifyplus_tbone:
+    state: playing
+    attributes:
+      media_title: Karma Police
+      media_artist: Radiohead
+      media_album_name: OK Computer
+      source: Living Room
+      volume_level: 0.45
+      shuffle: false
+  media_player.spotifyplus_off:
+    state: "off"
+    attributes: {}
+
+commands:
+  "call_service:script.spotify_search_pins":
+    script.spotify_search_pins:
+      p:
+        - { k: l, u: liked, t: Liked songs, s: "", i: "" }
+        - { k: p, u: 37i9dQZF1DX0SM0LYsmbMT, t: Sunday morning, s: Thom, i: ab67616d00001e02aaaaaaaaaaaaaaaaaaaaaaaa }
+        - { k: p, u: 37i9dQZF1DX4wta20PHgwo, t: Dinner jazz, s: Thom, i: ab67616d00001e02bbbbbbbbbbbbbbbbbbbbbbbb }
+        - {}
+  "call_service:script.spotify_search_find":
+    script.spotify_search_find:
+      q: radiohead
+      y: all
+      o: 0
+      m: 0
+      r:
+        - { k: t, t: Karma Police, s: Radiohead, u: 63OQupATfueTdZMWTxW03A, i: ab67616d00001e02cccccccccccccccccccccccc, d: 264, e: 0, b: 6dVIqQ8qmQ5GBnJ9shOYGE }
+        - { k: t, t: Creep, s: Radiohead, u: 70LcF31zb1H0PyJoS1Sx1r, i: ab67616d00001e02dddddddddddddddddddddddd, d: 238, e: 1, b: 3gBVdu4a1MMJVMy6vwPEb8 }
+        - { k: t, t: No Surprises, s: Radiohead, u: 10nyNJ6zNy2YVYLrcwLccB, i: ab67616d00001e02cccccccccccccccccccccccc, d: 229, e: 0, b: 6dVIqQ8qmQ5GBnJ9shOYGE }
+        - { k: r, t: Radiohead, s: "", u: 4Z8W4fKeB5YxbusRsdQVPb, i: ab67616d00001e02eeeeeeeeeeeeeeeeeeeeeeee }
+        - { k: a, t: OK Computer, s: "Radiohead, 1997", u: 6dVIqQ8qmQ5GBnJ9shOYGE, i: ab67616d00001e02cccccccccccccccccccccccc }
+        - { k: p, t: This Is Radiohead, s: Spotify, u: 37i9dQZF1DZ06evO3nMr04, i: "" }
+  "call_service:script.spotify_search_open":
+    script.spotify_search_open:
+      k: a
+      u: 6dVIqQ8qmQ5GBnJ9shOYGE
+      o: 0
+      m: 0
+      x: 0
+      r:
+        - { k: t, t: Airbag, s: Radiohead, u: 7r1ufQtxKhBMWpGQpGhfxS, d: 284, e: 0, b: 6dVIqQ8qmQ5GBnJ9shOYGE }
+        - { k: t, t: Paranoid Android, s: Radiohead, u: 6LgJvl0Xdtc73RJ1mmpotq, d: 383, e: 0, b: 6dVIqQ8qmQ5GBnJ9shOYGE }
+        - { k: t, t: Subterranean Homesick Alien, s: Radiohead, u: 1V5DuhH1ItJ0Ce6XTzUVmK, d: 267, e: 0, b: 6dVIqQ8qmQ5GBnJ9shOYGE }
+  "call_service:script.spotify_search_library":
+    script.spotify_search_library:
+      k: playlists
+      o: 0
+      m: 0
+      r:
+        - { k: p, t: Sunday morning, s: Thom, u: 37i9dQZF1DX0SM0LYsmbMT, i: ab67616d00001e02aaaaaaaaaaaaaaaaaaaaaaaa }
+        - { k: p, t: Dinner jazz, s: Thom, u: 37i9dQZF1DX4wta20PHgwo, i: ab67616d00001e02bbbbbbbbbbbbbbbbbbbbbbbb }
+        - { k: p, t: Workshop, s: Thom, u: 37i9dQZF1DX8NTLI2TtZa6, i: "" }
+  "call_service:script.spotify_search_speakers":
+    script.spotify_search_speakers:
+      c: Living Room
+      pv: 45
+      s:
+        - { e: media_player.living_room, n: Living Room, v: 45, g: 1 }
+        - { e: media_player.kitchen, n: Kitchen, v: 30, g: 0 }
+      o:
+        - { n: "Thom's phone", a: 0 }

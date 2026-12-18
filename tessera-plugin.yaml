@@ -1,0 +1,63 @@
+# Spotify search: search Spotify on a Tessera screen and play what you find, through SpotifyPlus in your own Home
+# Assistant. Live search with covers, an artist mix, the queue, four pinned playlists, and Sonos speakers grouped from
+# the screen. Every word is a key into translations/<language>.json, part "app". Fields: docs/MANIFEST.md of the
+# plugins repository.
+id: spotify_search
+version: 0.1.0
+api: "0.29"
+icon: music
+maintainer: tbonesteakwithtartar
+license: MIT
+stage: beta
+topics: [media]
+boards: any
+requires:
+  psram: true
+flash_kb: 120
+
+permissions:
+  # The covers, from Spotify's picture host (fetched by the Tessera app, never by the screen).
+  network: [i.scdn.co]
+  # Playing, pinning and the speakers go through the scripts of homeassistant/spotify_search.yaml; the keys of the
+  # player and the volume of a Sonos speaker straight to the media player.
+  home_assistant_actions:
+    - script.spotify_search_play
+    - script.spotify_search_pin
+    - script.spotify_search_speaker
+    - media_player.media_play_pause
+    - media_player.media_next_track
+    - media_player.media_previous_track
+    - media_player.turn_on
+    - media_player.volume_set
+  # The questions with an answer: a search, the songs of an album or playlist, your library, the pins, the speakers.
+  ha_commands:
+    - "call_service:script.spotify_search_find"
+    - "call_service:script.spotify_search_open"
+    - "call_service:script.spotify_search_library"
+    - "call_service:script.spotify_search_pins"
+    - "call_service:script.spotify_search_speakers"
+attributes: [cloud]
+privacy: https://github.com/tbonesteakwithtartar/spotify-search#privacy
+
+settings:
+  - { key: spotify_search_pause, label: setting_pause, hint: setting_pause_hint }
+  - { key: spotify_search_explicit, label: setting_explicit, hint: setting_explicit_hint }
+
+cards:
+  # Search, results, an album or playlist, what a tap on a song does, the speakers and the pins: one card, as wide
+  # as the glass. Eight places for covers.
+  - { id: music, name: card_name, wide: true, pictures: 8 }
+
+tiles:
+  - id: player
+    name: tile_name
+    icon: music
+    sizes: { min: 2x2, max: 4x4, full: true }
+    # About 40 labels and blocks, and the plugin's own members.
+    memory: 4200
+    # The cover of what plays, and the four pins.
+    pictures: 5
+    domains: [media_player]
+    attributes: [media_title, media_artist, media_album_name, source, volume_level, shuffle]
+    example: tile_example
+    preview: { title: "{media_title}", badge: "{media_artist}" }
