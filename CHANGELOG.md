@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Search, play and the pin picker work when the tile is set to the Sonos speaker instead of the SpotifyPlus player: the scripts now always use a SpotifyPlus player.
+
 ## 0.2.1
 
 - Speakers: the speakers you chose stay ticked, also when Home Assistant can't tell which Sonos plays (they are kept in `sensor.spotify_search_speakers`).

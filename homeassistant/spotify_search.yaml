@@ -1,4 +1,4 @@
-# Spotify search for Tessera, version 0.2.1: the Home Assistant side.
+# Spotify search for Tessera, version 0.2.2: the Home Assistant side.
 #
 # This file goes to /homeassistant/packages/spotify_search.yaml (install.sh puts it there). Do not edit it: running
 # install.sh again replaces it with the newest version. It needs the SpotifyPlus integration with a Premium account.
@@ -106,10 +106,11 @@ script:
             mode: box
     sequence:
       - variables:
+          # The SpotifyPlus player: the one a screen names, if it is one (a tile may be set to the Sonos
+          # itself), else the first SpotifyPlus player there is.
           p: &player >-
-            {{ player if (player is defined and player | string | length > 0)
-               else (integration_entities('spotifyplus') | select('match', 'media_player\.') | list | first
-                     | default('')) }}
+            {%- set all = integration_entities('spotifyplus') | select('match', 'media_player\.') | list -%}
+            {{ player if (player is defined and player in all) else (all | first | default('')) }}
           y: "{{ (type | default('all') | string) if (type is defined and type) else 'all' }}"
           o: "{{ offset | int(0) if offset is defined else 0 }}"
           words: "{{ (q | default('') | string | trim)[:80] }}"
