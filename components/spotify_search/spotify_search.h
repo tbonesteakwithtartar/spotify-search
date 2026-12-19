@@ -101,6 +101,7 @@ struct Store : public tessera::InPsram {
   uint32_t note_until{0};
 
   uint8_t open_view{0};  // the view the card opens on
+  uint8_t open_slot{0};  // and the place it picks for, on the pins
 };
 
 class SpotifySearch : public Component, public tessera::Plugin {

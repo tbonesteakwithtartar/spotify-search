@@ -1,4 +1,4 @@
-# Spotify search for Tessera, version 0.1.0: the Home Assistant side.
+# Spotify search for Tessera, version 0.2.0: the Home Assistant side.
 #
 # This file goes to /homeassistant/packages/spotify_search.yaml (install.sh puts it there). Do not edit it: running
 # install.sh again replaces it with the newest version. It needs the SpotifyPlus integration with a Premium account.
@@ -518,6 +518,18 @@ script:
           who: "{{ (artist | default('') | string).split(',')[0] | trim }}"
           context: >-
             {{ 'spotify:' ~ {'a': 'album', 'p': 'playlist', 'r': 'artist', 't': 'track'}.get(kind, 'album') ~ ':' ~ id }}
+          # Where it plays: the Sonos that plays now (its group's first), else the Spotify device that plays,
+          # else SpotifyPlus's own default device ("*"), so a song plays even when nothing was on.
+          dev: >-
+            {%- set ns = namespace(d='') -%}
+            {%- for e in integration_entities('sonos') | select('match', 'media_player\.')
+                if ns.d == '' and is_state(e, 'playing')
+                and ((state_attr(e, 'group_members') or [e]) | first) == e -%}
+              {%- set ns.d = state_attr(e, 'friendly_name') or '' -%}
+            {%- endfor -%}
+            {%- set src = (state_attr(p, 'source') or '') | string -%}
+            {%- if ns.d == '' and src not in ['', 'Spotify Connect'] -%}{%- set ns.d = src -%}{%- endif -%}
+            {{ ns.d if ns.d != '' else '*' }}
       - condition: template
         value_template: "{{ p != '' and (id != '' or how == 'liked') }}"
       - choose:
@@ -528,6 +540,7 @@ script:
               - action: spotifyplus.player_media_play_tracks
                 data:
                   entity_id: "{{ p }}"
+                  device_id: "{{ dev }}"
                   uris: "spotify:track:{{ id }}"
               - if:
                   - condition: template
@@ -586,6 +599,7 @@ script:
               - action: spotifyplus.player_media_play_context
                 data:
                   entity_id: "{{ p }}"
+                  device_id: "{{ dev }}"
                   context_uri: "{{ context }}"
                   shuffle: "{{ how == 'shuffle' }}"
           - conditions:
@@ -595,6 +609,7 @@ script:
               - action: spotifyplus.player_media_play_track_favorites
                 data:
                   entity_id: "{{ p }}"
+                  device_id: "{{ dev }}"
                   shuffle: true
 
   # ---- Speakers -----------------------------------------------------------------------------------------------------
@@ -628,8 +643,13 @@ script:
               {%- set src = (state_attr(p, 'source') or '') | string | lower -%}
               {%- set sonos = integration_entities('sonos') | select('match', 'media_player\.') | list -%}
               {%- set ns = namespace(lead='', r=[]) -%}
+              {#- The Sonos that leads what plays: the one Spotify names, else one that plays and leads its group. -#}
               {%- for e in sonos if (state_attr(e, 'friendly_name') or '') | lower == src and src != '' -%}
                 {%- if ns.lead == '' -%}{%- set ns.lead = e -%}{%- endif -%}
+              {%- endfor -%}
+              {%- for e in sonos if ns.lead == '' and is_state(e, 'playing')
+                  and ((state_attr(e, 'group_members') or [e]) | first) == e -%}
+                {%- set ns.lead = e -%}
               {%- endfor -%}
               {%- set members = (state_attr(ns.lead, 'group_members') or [ns.lead]) if ns.lead else [] -%}
               {%- for e in sonos if states(e) not in ['unavailable', 'unknown'] -%}
@@ -696,9 +716,13 @@ script:
           sonos: "{{ integration_entities('sonos') | select('match', 'media_player\\.') | list }}"
           playing_on: >-
             {%- set ns = namespace(lead='') -%}
-            {%- for e in integration_entities('sonos') | select('match', 'media_player\.')
-                if (state_attr(e, 'friendly_name') or '') | lower == src | lower and src != '' -%}
+            {%- set sonos = integration_entities('sonos') | select('match', 'media_player\.') | list -%}
+            {%- for e in sonos if (state_attr(e, 'friendly_name') or '') | lower == src | lower and src != '' -%}
               {%- if ns.lead == '' -%}{%- set ns.lead = e -%}{%- endif -%}
+            {%- endfor -%}
+            {%- for e in sonos if ns.lead == '' and is_state(e, 'playing')
+                and ((state_attr(e, 'group_members') or [e]) | first) == e -%}
+              {%- set ns.lead = e -%}
             {%- endfor -%}
             {{ ns.lead }}
           chosen: >-

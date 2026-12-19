@@ -1,5 +1,7 @@
 {
-  "_meta": { "name": "Nederlands" },
+  "_meta": {
+    "name": "Nederlands"
+  },
   "screen": {
     "title": "Muziek",
     "search": "Zoeken",
@@ -77,7 +79,10 @@
     "pause_normal": "0,6 s",
     "pause_long": "1 s",
     "setting_explicit": "Expliciete nummers",
-    "clear_recent": "Recent gezocht wissen"
+    "clear_recent": "Recent gezocht wissen",
+    "edit_pins": "Pins wijzigen",
+    "speakers": "Speakers",
+    "library_failed": "Spotify gaf geen antwoord. Probeer het zo nog eens."
   },
   "app": {
     "name": "Spotify zoeken",

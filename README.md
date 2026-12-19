@@ -12,14 +12,14 @@ Search Spotify on a Tessera screen and play what you find, through SpotifyPlus i
   **Just this song**, or **Add to queue**. And **Go to album** or **Other speaker**.
 - **Albums, artists and playlists** open with their cover, **Play**, **Shuffle** and (an album) **Queue**, and their
   songs or albums. Spotify only shows the songs of your own playlists; others still play and shuffle.
-- **Four pins** on Home (and on a tall tile): tap one to play it. **Edit** picks them from your Spotify library
+- **Four pins** on a tall tile: tap one to play it, tap an empty place (or **Edit pins** in the search) to pick from your Spotify library
   (playlists, saved albums, followed artists, Liked songs). They are kept in Home Assistant, so every screen shows the
   same four.
 - **Speakers**: tick Sonos speakers to play as one group, each with its own volume (minus and plus) and a volume for
   all of them; or move the music to another Spotify Connect speaker, such as your phone.
 - **The tile**: what plays with its cover, play or pause, next, and **Search**. A tile of three rows or more also shows
   the four pins.
-- **Recent searches** on Home, one tap to search again.
+- **Recent searches** under the search field, one tap to search again. A tap on the tile opens the search straight away.
 
 ## Set up
 

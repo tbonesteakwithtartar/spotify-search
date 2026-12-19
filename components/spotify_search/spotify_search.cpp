@@ -567,8 +567,8 @@ class MusicView : public Canvas {
     metrics();
     row_h_ = compact_ ? std::max(tui::mm(8), title_h_ + gap_ * 2) : std::max(tui::mm(9), title_h_ + body_h_ + gap_ * 3);
     covers_.make(parent_, 8);
-    build_home();
     build_field();
+    build_start();
     build_filters();
     build_rows();
     build_footer();
@@ -578,13 +578,15 @@ class MusicView : public Canvas {
     build_speakers();
     build_pins();
     covers_.to_front();
+    // The card opens on the search, or (an empty place of the tile tapped) on the pins.
     const uint8_t first = store_->open_view;
     store_->open_view = 0;
-    if (first == TYPING) {
-      direct_ = true;
-      go(TYPING);
+    if (first == PINS_VIEW) {
+      slot_ = std::max(0, std::min(PINS - 1, static_cast<int>(store_->open_slot)));
+      plugin_->ask_library(store_->library_kind);
+      go(PINS_VIEW);
     } else {
-      go(HOME);
+      go(TYPING);
     }
     plugin_->ask_pins();
   }
@@ -628,11 +630,9 @@ class MusicView : public Canvas {
     render();
   }
 
+  // Back goes to the view before; from the first one it closes the card.
   bool on_back() {
-    if (direct_ && view_ == TYPING) {
-      return false;  // it came straight from the tile's Search: Back closes it again
-    }
-    if (view_ == HOME)
+    if (depth_ == 0)
       return false;
     back();
     return true;
@@ -656,9 +656,11 @@ class MusicView : public Canvas {
   }
 
   void back() {
-    uint16_t to = depth_ > 0 ? stack_[--depth_] : static_cast<uint16_t>(HOME);
-    if (to == TYPING && view_ == RESULTS)
-      to = depth_ > 0 ? stack_[--depth_] : static_cast<uint16_t>(HOME);
+    if (depth_ == 0) {
+      tessera::close_card();
+      return;
+    }
+    const uint16_t to = stack_[--depth_];
     view_ = to;
     page_ = 0;
     show_views(to);
@@ -679,92 +681,52 @@ class MusicView : public Canvas {
 
   // ---- Making the parts (open only) ----
 
-  void build_home() {
-    const int key_w = std::max(tui::mm(10), bar_h_);
-    // The search field (a tap opens the keyboard) and the speakers key.
-    lv_obj_t *field = add_block(HOME, 0, 0, width_ - key_w - gap_, bar_h_ - gap_, FIELD, true);
-    lv_obj_set_style_radius(field, gap_ * 3, 0);
-    home_hint_ = add_line(HOME, Font::BODY_LARGE, theme::MUTED, pad_ * 2, (bar_h_ - gap_ - key_line_) / 2,
-                          width_ - key_w - pad_ * 4);
-    tui::set_text(home_hint_, plugin_->text("search_hint"));
-    add_tap(HOME, A_FIELD, 0, 0, 0, width_ - key_w, bar_h_, field);
-    add_button(HOME, A_SPEAKERS, 0, width_ - key_w, 0, key_w, bar_h_, tui::icon(ICON_SPEAKERS), TRACK, theme::INK,
-               Font::ICON_SMALL, true);
 
-    // Pinned, with Edit at the right.
-    int y = bar_h_ + gap_;
-    const int head_h = std::max(tui::mm(7), key_line_ + gap_ * 2);
-    lv_obj_t *pinned = add_line(HOME, Font::BODY, theme::MUTED, pad_, y + (head_h - body_h_) / 2, width_ / 2);
-    tui::set_text(pinned, plugin_->text("pinned"));
-    const int edit_w = std::max(tui::mm(13), tui::text_width(plugin_->text("edit"), Font::BODY_LARGE) + pad_ * 3);
-    add_button(HOME, A_EDIT_PINS, 0, width_ - edit_w, y, edit_w, head_h, plugin_->text("edit"), PLAIN, theme::ACCENT);
-    y += head_h;
-
-    // What plays now, along the bottom.
-    now_h_ = compact_ ? std::max(tui::mm(10), title_h_ + gap_ * 2) : std::max(tui::mm(12), title_h_ + body_h_ + gap_ * 3);
-    now_y_ = height_ - now_h_;
-    lv_obj_t *now = add_block(HOME, 0, now_y_, width_, now_h_ - gap_, SOFT, false);
-    lv_obj_set_style_radius(now, gap_ * 3, 0);
-    now_side_ = now_h_ - gap_ * 3;
-    now_icon_ = add_line(HOME, Font::ICON_SMALL, theme::MUTED, gap_ * 2, now_y_ + (now_h_ - gap_ - icon_h_) / 2, now_side_);
-    lv_obj_set_style_text_align(now_icon_, LV_TEXT_ALIGN_CENTER, 0);
-    tui::set_text(now_icon_, tui::icon(ICON_MUSIC));
-    const int keys_w = std::max(tui::mm(10), now_h_ - gap_ * 2);
-    const int text_x = gap_ * 2 + now_side_ + pad_;
-    const int text_w = width_ - text_x - keys_w * 2 - gap_;
-    now_title_ = add_line(HOME, Font::TITLE, theme::INK, text_x, now_y_ + gap_ * 2, text_w);
-    now_sub_ = add_line(HOME, Font::BODY, theme::MUTED, text_x, now_y_ + gap_ * 2 + title_h_, text_w);
-    add_button(HOME, A_PLAY_PAUSE, 0, width_ - keys_w * 2, now_y_ + (now_h_ - keys_w) / 2, keys_w, keys_w, "", BLUE,
-               theme::ON_ACCENT, Font::ICON_SMALL, true, &play_label_);
-    add_button(HOME, A_NEXT, 0, width_ - keys_w, now_y_ + (now_h_ - keys_w) / 2, keys_w, keys_w, tui::icon(ICON_NEXT),
-               PLAIN, theme::INK, Font::ICON_SMALL);
-    add_tap(HOME, A_SPEAKERS, 0, 0, now_y_, width_ - keys_w * 2, now_h_, now);
-
-    // Recent searches as chips, just above what plays.
-    const int chip_h = std::max(tui::mm(8), key_line_ + gap_ * 2);
-    chips_y_ = now_y_ - chip_h - gap_;
-    recent_label_y_ = chips_y_ - body_h_ - gap_;
-    recent_label_ = add_line(HOME, Font::BODY, theme::MUTED, pad_, recent_label_y_, width_);
+  // Typing with nothing typed yet: the speakers, the pins, and the recent searches.
+  void build_start() {
+    const int y0 = bar_h_ + gap_;
+    const int half = width_ / 2;
+    start_keys_[0] = add_button(TYPING, A_SPEAKERS, 0, 0, y0, half, bar_h_, plugin_->text("speakers"), TRACK, theme::INK,
+                                Font::BODY_LARGE, true);
+    start_keys_[1] = add_button(TYPING, A_EDIT_PINS, 0, half, y0, width_ - half, bar_h_, plugin_->text("edit_pins"),
+                                TRACK, theme::INK, Font::BODY_LARGE, true);
+    chip_h_ = std::max(tui::mm(8), key_line_ + gap_ * 2);
+    recent_label_y_ = y0 + bar_h_ + gap_;
+    recent_label_ = add_line(TYPING, Font::BODY, theme::MUTED, pad_, recent_label_y_, width_);
     tui::set_text(recent_label_, plugin_->text("recent"));
+    chips_y_ = recent_label_y_ + body_h_ + gap_;
     for (int i = 0; i < CHIPS; i++) {
-      chips_[i] = add_button(HOME, A_RECENT, i, 0, chips_y_, 1, chip_h, "", TRACK, theme::INK, Font::BODY_LARGE, true,
+      chips_[i] = add_button(TYPING, A_RECENT, i, 0, chips_y_, 1, chip_h_, "", TRACK, theme::INK, Font::BODY_LARGE, true,
                              &chip_labels_[i]);
       chip_button_[i] = static_cast<int>(buttons_.size()) - 1;
     }
-    chip_h_ = chip_h;
+  }
 
-    // The four pins, two by two, between Pinned and the recent searches (or what plays, without them).
-    pins_y_ = y;
-    int room = recent_label_y_ - gap_ - pins_y_;
-    show_recent_ = room >= tui::mm(9) * 2 + gap_;
-    if (!show_recent_)
-      room = now_y_ - gap_ - pins_y_;
-    pin_h_ = std::max(key_line_ + gap_ * 2, std::min(room / 2, std::max(tui::mm(11), title_h_ + body_h_ + gap_ * 3)));
-    const int cell_w = width_ / 2;
-    pin_side_ = pin_h_ - gap_ * 3;
-    for (int i = 0; i < PINS; i++) {
-      const int x = (i % 2) * cell_w;
-      const int py = pins_y_ + (i / 2) * pin_h_;
-      PinCell &p = pins_[i];
-      p.x = x;
-      p.y = py;
-      p.block = add_block(HOME, x, py, cell_w - gap_, pin_h_ - gap_, SOFT, true);
-      lv_obj_set_style_radius(p.block, gap_ * 2, 0);
-      p.icon = add_line(HOME, Font::ICON_SMALL, theme::MUTED, x + gap_, py + (pin_h_ - gap_ - icon_h_) / 2, pin_side_);
-      lv_obj_set_style_text_align(p.icon, LV_TEXT_ALIGN_CENTER, 0);
-      const int tx = x + gap_ + pin_side_ + pad_;
-      const int tw = cell_w - gap_ - (tx - x) - gap_;
-      const bool two = pin_h_ >= title_h_ + body_h_ + gap_ * 2;
-      p.title = add_line(HOME, Font::TITLE, theme::INK, tx, two ? py + (pin_h_ - gap_ - title_h_ - body_h_) / 2
-                                                             : py + (pin_h_ - gap_ - title_h_) / 2, tw);
-      p.sub = add_line(HOME, Font::BODY, theme::MUTED, tx, py + (pin_h_ - gap_ - title_h_ - body_h_) / 2 + title_h_, tw);
-      if (!two)
-        lv_obj_add_flag(p.sub, LV_OBJ_FLAG_HIDDEN);
-      p.two = two;
-      add_tap(HOME, A_PIN, i, x, py, cell_w, pin_h_, p.block);
+  // The recent searches as chips, as many as fit on one line (none when `on` is false).
+  int render_chips(bool on) {
+    Store &s = *store_;
+    int x = 0, shown = 0;
+    for (int i = 0; i < CHIPS; i++) {
+      const bool has = on && s.recent[i][0];
+      int w = has ? tui::text_width(s.recent[i], Font::BODY_LARGE) + pad_ * 4 : 0;
+      w = std::min(w, width_);
+      const bool fits = has && x + w <= width_;
+      key_visible(chips_[i], fits);
+      if (fits) {
+        lv_obj_set_pos(chips_[i], x, chips_y_);
+        lv_obj_set_width(chips_[i], w - gap_);
+        lv_obj_set_pos(chip_labels_[i], x, chips_y_ + (chip_h_ - gap_ - key_line_) / 2);
+        lv_obj_set_width(chip_labels_[i], w - gap_);
+        tui::set_text(chip_labels_[i], s.recent[i]);
+        Button &b = buttons_.data()[chip_button_[i]];
+        b.x = x;
+        b.w = w;
+        x += w;
+        shown++;
+      }
     }
-    pins_hint_ = add_text(HOME, theme::INK_SOFT, pad_, pins_y_ + pad_, width_ - pad_ * 2, pin_h_ * 2 - pad_ * 2);
-    tui::set_text(pins_hint_, plugin_->text("pins_hint"));
+    visible(recent_label_, shown > 0);
+    return shown;
   }
 
   // The search field of Typing and Results: what is typed, a key that clears it, and (typing) Done.
@@ -1136,9 +1098,6 @@ class MusicView : public Canvas {
       return;
     covers_.begin();
     switch (view_) {
-      case HOME:
-        render_home();
-        break;
       case TYPING:
       case RESULTS:
       case DETAIL:
@@ -1157,67 +1116,6 @@ class MusicView : public Canvas {
     covers_.end();
   }
 
-  void render_home() {
-    Store &s = *store_;
-    // The pins.
-    for (int i = 0; i < PINS; i++) {
-      PinCell &p = pins_[i];
-      const Item &it = s.pins[i];
-      const bool used = it.id[0] != 0;
-      visible(p.block, s.pins_known);
-      visible(p.title, s.pins_known);
-      visible(p.sub, s.pins_known && p.two);
-      tui::set_text(p.title, used ? std::string(it.title) : tessera::format(plugin_->text("empty_place"), i + 1));
-      recolor(p.title, used ? theme::INK : theme::MUTED);
-      tui::set_text(p.sub, used ? (it.sub[0] ? std::string(it.sub) : kind_word(it.k)) : std::string());
-      const bool pic = used && s.pins_known &&
-                       covers_.put(p.x + gap_, p.y + (pin_h_ - gap_ - pin_side_) / 2, pin_side_, cover_url(it));
-      visible(p.icon, s.pins_known && !pic);
-      tui::set_text(p.icon, tui::icon(used ? icon_of(it.k) : ICON_PLUS));
-    }
-    visible(pins_hint_, !s.pins_known);
-    tui::set_text(pins_hint_, plugin_->text("pins_loading"));
-    // The recent searches, as many as fit on one line.
-    int x = 0, shown = 0;
-    for (int i = 0; i < CHIPS; i++) {
-      const bool has = show_recent_ && s.recent[i][0];
-      int w = has ? tui::text_width(s.recent[i], Font::BODY_LARGE) + pad_ * 4 : 0;
-      w = std::min(w, width_);
-      const bool fits = has && x + w <= width_;
-      visible(chips_[i], fits);
-      visible(chip_labels_[i], fits);
-      if (fits) {
-        lv_obj_set_pos(chips_[i], x, chips_y_);
-        lv_obj_set_width(chips_[i], w - gap_);
-        lv_obj_set_pos(chip_labels_[i], x, chips_y_ + (chip_h_ - gap_ - key_line_) / 2);
-        lv_obj_set_width(chip_labels_[i], w - gap_);
-        tui::set_text(chip_labels_[i], s.recent[i]);
-        Button &b = buttons_.data()[chip_button_[i]];
-        b.x = x;
-        b.w = w;
-        x += w;
-        shown++;
-      }
-    }
-    visible(recent_label_, shown > 0);
-    // What plays.
-    std::string title = s.title, sub = s.artist;
-    if (is_off(s) || !title[0]) {
-      title = plugin_->text(s.have_player ? "nothing_playing" : "choose_player");
-      sub = s.have_player ? plugin_->text("tap_play") : std::string();
-    }
-    if (s.source[0] && !is_off(s))
-      sub = sub.empty() ? std::string(s.source) : sub + sep() + s.source;
-    if (s.note[0] && esphome::millis() < s.note_until)
-      sub = s.note;
-    tui::set_text(now_title_, title);
-    tui::set_text(now_sub_, sub);
-    tui::set_text(play_label_, tui::icon(is_playing(s) ? ICON_PAUSE : ICON_PLAY));
-    const bool pic = s.player[0] && !is_off(s) && s.title[0] &&
-                     covers_.put(gap_ * 2, now_y_ + (now_h_ - gap_ - now_side_) / 2, now_side_,
-                                 std::string("cover:") + s.player);
-    visible(now_icon_, !pic);
-  }
 
   void render_head(const Item &it) {
     tui::set_text(head_kind_, kind_word(it.k));
@@ -1248,8 +1146,15 @@ class MusicView : public Canvas {
       lv_obj_set_width(field_block_, view_ == TYPING ? field_w_ - gap_ : width_ - gap_);
       key_visible(clear_, view_ == TYPING && !empty);
     }
-    if (view_ == TYPING)
+    // Nothing typed yet: the speakers and the pins (where they fit above the keyboard), and recent searches.
+    const bool start = view_ == TYPING && trimmed(s.draft).size() < 2;
+    if (view_ == TYPING) {
       render_keys();
+      const bool keys_fit = bar_h_ * 2 + gap_ <= kb_y_;
+      key_visible(start_keys_[0], start && keys_fit);
+      key_visible(start_keys_[1], start && keys_fit);
+      render_chips(start && keys_fit && chips_y_ + chip_h_ <= kb_y_ - gap_);
+    }
     if (view_ == RESULTS) {
       for (int i = 0; i < 5; i++)
         repaint(filters_[i], s.kind == i ? SEGMENT : TRACK);
@@ -1343,7 +1248,9 @@ class MusicView : public Canvas {
     Ask ask = IDLE;
     if (view_ == TYPING || view_ == RESULTS) {
       ask = s.search;
-      if (trimmed(s.draft).size() < 2)
+      if (start)
+        note.clear();
+      else if (trimmed(s.draft).size() < 2)
         note = plugin_->text("type_two");
       else if (n == 0 && ask == ASKING)
         note = plugin_->text("searching");
@@ -1363,6 +1270,8 @@ class MusicView : public Canvas {
       ask = s.library_ask;
       if (n == 0 && ask == ASKING)
         note = plugin_->text("loading");
+      else if (n == 0 && ask == FAILED)
+        note = plugin_->text("library_failed");
       else if (n == 0)
         note = plugin_->text("library_empty");
     }
@@ -1518,7 +1427,6 @@ class MusicView : public Canvas {
       case A_RECENT:
         copy(s.draft, std::string(s.recent[index]));
         plugin_->typed(true);
-        go(RESULTS);
         return;
       case A_PLAY_PAUSE:
         if (!s.player[0])
@@ -1584,21 +1492,12 @@ class MusicView : public Canvas {
       case A_DONE:
         if (view_ == TYPING) {
           if (trimmed(s.draft).size() < 2) {
-            if (direct_) {
-              tessera::close_card();
-              return;
-            }
-            back();
+            back();  // nothing typed: Done closes, as Back does
             return;
           }
           plugin_->remember_recent(s.draft);
           plugin_->typed(true);
-          if (direct_) {  // from the tile's Search: Back from the results goes to Home
-            direct_ = false;
-            depth_ = 1;
-            stack_[0] = HOME;
-          }
-          replace(RESULTS);
+          go(RESULTS);  // Back from the results brings the keyboard again
           return;
         }
         if (view_ == SPEAKERS_VIEW) {
@@ -1754,7 +1653,6 @@ class MusicView : public Canvas {
   uint16_t view_{0};
   uint16_t stack_[6]{};
   int depth_{0};
-  bool direct_{false};
   int page_{0};
   int row_h_{40}, side_{32};
   int list_top_{0}, list_rows_{0}, shown_count_{0};
@@ -1762,6 +1660,8 @@ class MusicView : public Canvas {
   Item chosen_{};
   Item liked_{};
   int slot_{0};
+
+  lv_obj_t *start_keys_[2]{};
 
   // Home.
   lv_obj_t *home_hint_{}, *now_icon_{}, *now_title_{}, *now_sub_{}, *play_label_{}, *recent_label_{}, *pins_hint_{};
@@ -1947,13 +1847,16 @@ class PlayerTile : public tessera::Tile, public Canvas {
             plugin_->play(it, it.k == 'l' ? "liked" : "context");
             return;
           }
-          break;
+          s.open_view = PINS_VIEW;  // an empty place: choose what goes in it
+          s.open_slot = static_cast<uint8_t>(b->index);
+          open();
+          return;
         }
         default:
           break;
       }
     }
-    s.open_view = HOME;
+    s.open_view = TYPING;
     open();
   }
 

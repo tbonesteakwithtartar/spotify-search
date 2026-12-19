@@ -1,5 +1,7 @@
 {
-  "_meta": { "name": "English" },
+  "_meta": {
+    "name": "English"
+  },
   "screen": {
     "title": "Music",
     "search": "Search",
@@ -77,7 +79,10 @@
     "pause_normal": "0.6 s",
     "pause_long": "1 s",
     "setting_explicit": "Explicit songs",
-    "clear_recent": "Clear recent searches"
+    "clear_recent": "Clear recent searches",
+    "edit_pins": "Edit pins",
+    "speakers": "Speakers",
+    "library_failed": "Spotify didn't answer. Try again in a moment."
   },
   "app": {
     "name": "Spotify search",

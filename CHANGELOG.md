@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- The card has no Home page any more. A tap on the tile opens the search; with nothing typed it shows Speakers, Edit pins and your recent searches. Back closes the card.
+- An empty pin place on the tile opens the pin picker for that place.
+- Songs play again: the play script now names the device (the Sonos that is playing, else SpotifyPlus's default device).
+- Speakers: the Sonos that plays is ticked again after Done (it was matched on the Spotify source name, which a Sonos reports as "Spotify Connect").
+- The pin picker says when Spotify didn't answer, instead of showing an empty list.
+
 ## 0.1.1 - 2026-12-18
 - Fix: the build on the ESP32 stopped at the speakers page (a size LVGL gives as a long).
 
