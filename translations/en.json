@@ -82,7 +82,9 @@
     "clear_recent": "Clear recent searches",
     "edit_pins": "Edit pins",
     "speakers": "Speakers",
-    "library_failed": "Spotify didn't answer. Try again in a moment."
+    "library_failed": "Spotify didn't answer. Try again in a moment.",
+    "ha_said": "Home Assistant said:",
+    "no_answer": "no answer within 10 seconds."
   },
   "app": {
     "name": "Spotify search",

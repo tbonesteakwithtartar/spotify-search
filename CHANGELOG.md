@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Speakers: the speakers you chose stay ticked, also when Home Assistant can't tell which Sonos plays (they are kept in `sensor.spotify_search_speakers`).
+- A star key next to Search on a tile with pins opens the pin picker, so filled pins can be changed too.
+- When a search or the pin picker fails, the screen shows what Home Assistant said, instead of a guess.
+
 ## 0.2.0
 
 - The card has no Home page any more. A tap on the tile opens the search; with nothing typed it shows Speakers, Edit pins and your recent searches. Back closes the card.

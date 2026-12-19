@@ -3,7 +3,7 @@
 # the screen. Every word is a key into translations/<language>.json, part "app". Fields: docs/MANIFEST.md of the
 # plugins repository.
 id: spotify_search
-version: 0.2.0
+version: 0.2.1
 api: "0.29"
 icon: music
 maintainer: tbonesteakwithtartar

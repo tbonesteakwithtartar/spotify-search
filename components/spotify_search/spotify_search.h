@@ -98,6 +98,7 @@ struct Store : public tessera::InPsram {
 
   // A word at the bottom for a moment: "Playing", "Added to the queue".
   char note[64]{};
+  char error[96]{};  // what Home Assistant said when it last refused
   uint32_t note_until{0};
 
   uint8_t open_view{0};  // the view the card opens on

@@ -51,6 +51,7 @@ static constexpr uint32_t ICON_PLUS = 0xF0415;
 static constexpr uint32_t ICON_MINUS = 0xF0374;
 static constexpr uint32_t ICON_UP = 0xF0143;
 static constexpr uint32_t ICON_DOWN = 0xF0140;
+static constexpr uint32_t ICON_STAR = 0xF04CE;
 
 // ---- Small helpers -----------------------------------------------------------------------------------------------
 
@@ -976,6 +977,13 @@ class MusicView : public Canvas {
     }
   }
 
+  // What Home Assistant said when it last refused, in place of the guess (when it said something).
+  std::string with_error(const std::string &guess) const {
+    if (!store_->error[0])
+      return guess;
+    return std::string(plugin_->text("ha_said")) + " " + store_->error;
+  }
+
   // ---- Where the parts of each view go ----
 
   void layout() {
@@ -1255,7 +1263,7 @@ class MusicView : public Canvas {
       else if (n == 0 && ask == ASKING)
         note = plugin_->text("searching");
       else if (n == 0 && ask == FAILED)
-        note = plugin_->text("search_failed");
+        note = with_error(plugin_->text("search_failed"));
       else if (n == 0 && ask == DONE)
         note = plugin_->text("nothing_found");
     } else if (view_ == DETAIL) {
@@ -1271,7 +1279,7 @@ class MusicView : public Canvas {
       if (n == 0 && ask == ASKING)
         note = plugin_->text("loading");
       else if (n == 0 && ask == FAILED)
-        note = plugin_->text("library_failed");
+        note = with_error(plugin_->text("library_failed"));
       else if (n == 0)
         note = plugin_->text("library_empty");
     }
@@ -1730,7 +1738,7 @@ class MusicCard : public tessera::Card {
 // What plays (its cover, the song, the artist and the speaker), play or pause, next, and Search. A tall tile also
 // shows the four pins: a tap plays one. A tap anywhere else opens the card.
 
-enum TileAction : uint8_t { T_SEARCH, T_PLAY_PAUSE, T_NEXT, T_PIN, T_OPEN };
+enum TileAction : uint8_t { T_SEARCH, T_PLAY_PAUSE, T_NEXT, T_PIN, T_OPEN, T_EDIT_PINS };
 
 class PlayerTile : public tessera::Tile, public Canvas {
  public:
@@ -1771,8 +1779,13 @@ class PlayerTile : public tessera::Tile, public Canvas {
     source_ = add_line(1, Font::BODY, theme::MUTED, tx, title_h_ * 2 + body_h_, tw);
     // Search, play or pause, next.
     const int round_w = std::max(tui::mm(9), key_h);
-    add_button(1, T_SEARCH, 0, 0, keys_y, width_ - round_w * 2, key_h, plugin_->text("search"), TRACK, theme::INK,
-               Font::BODY_LARGE, true);
+    // On a tile with pins, a star key next to Search changes them.
+    const int edit_w = pins_ ? round_w : 0;
+    add_button(1, T_SEARCH, 0, 0, keys_y, width_ - round_w * 2 - edit_w, key_h, plugin_->text("search"), TRACK,
+               theme::INK, Font::BODY_LARGE, true);
+    if (pins_)
+      add_button(1, T_EDIT_PINS, 0, width_ - round_w * 3, keys_y, round_w, key_h, tui::icon(ICON_STAR), TRACK,
+                 theme::INK, Font::ICON_SMALL, true);
     add_button(1, T_PLAY_PAUSE, 0, width_ - round_w * 2, keys_y, round_w, key_h, "", BLUE, theme::ON_ACCENT,
                Font::ICON_SMALL, true, &play_label_);
     add_button(1, T_NEXT, 0, width_ - round_w, keys_y, round_w, key_h, tui::icon(ICON_NEXT), PLAIN, theme::INK,
@@ -1849,6 +1862,20 @@ class PlayerTile : public tessera::Tile, public Canvas {
           }
           s.open_view = PINS_VIEW;  // an empty place: choose what goes in it
           s.open_slot = static_cast<uint8_t>(b->index);
+          open();
+          return;
+        }
+        case T_EDIT_PINS: {
+          // The first empty place, else the first.
+          uint8_t slot = 0;
+          for (int i = 0; i < PINS; i++) {
+            if (!s.pins[i].id[0]) {
+              slot = static_cast<uint8_t>(i);
+              break;
+            }
+          }
+          s.open_view = PINS_VIEW;
+          s.open_slot = slot;
           open();
           return;
         }
@@ -2227,8 +2254,10 @@ void SpotifySearch::on_interval(uint32_t now_ms) {
   // An answer that never came frees the line again.
   if (in_flight_ && now_ms - sent_at_ > ANSWER_WAIT_MS) {
     in_flight_ = false;
-    if (store_->search == ASKING)
+    if (store_->search == ASKING) {
       store_->search = FAILED;
+      copy(store_->error, std::string(text("no_answer")));
+    }
     tessera::refresh();
   }
   if (due_ && !in_flight_ && static_cast<int32_t>(now_ms - due_at_) >= 0) {
@@ -2258,6 +2287,10 @@ void SpotifySearch::on_message(JsonObjectConst message) {
   Store &s = *store_;
   const bool ok = message["ok"] | false;
   JsonObjectConst result = message["result"];
+  if (ok)
+    s.error[0] = 0;
+  else
+    copy(s.error, as_text(message["error"]));
 
   switch (what) {
     case FIND:

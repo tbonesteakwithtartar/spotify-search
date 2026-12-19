@@ -82,7 +82,9 @@
     "clear_recent": "Recent gezocht wissen",
     "edit_pins": "Pins wijzigen",
     "speakers": "Speakers",
-    "library_failed": "Spotify gaf geen antwoord. Probeer het zo nog eens."
+    "library_failed": "Spotify gaf geen antwoord. Probeer het zo nog eens.",
+    "ha_said": "Home Assistant zei:",
+    "no_answer": "geen antwoord binnen 10 seconden."
   },
   "app": {
     "name": "Spotify zoeken",

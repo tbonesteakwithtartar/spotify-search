@@ -1,4 +1,4 @@
-# Spotify search for Tessera, version 0.2.0: the Home Assistant side.
+# Spotify search for Tessera, version 0.2.1: the Home Assistant side.
 #
 # This file goes to /homeassistant/packages/spotify_search.yaml (install.sh puts it there). Do not edit it: running
 # install.sh again replaces it with the newest version. It needs the SpotifyPlus integration with a Premium account.
@@ -13,6 +13,7 @@
 #   script.spotify_search_speakers  the speakers: Sonos (to group) and other Spotify Connect devices
 #   script.spotify_search_speaker   group Sonos speakers, move the music to another speaker, all-speakers volume
 #   sensor.spotify_search_pinned    keeps the pins, also through a restart
+#   sensor.spotify_search_speakers  the Sonos speakers last chosen on a screen
 #
 # Every script finds the SpotifyPlus player by itself; a screen may name one with `player`.
 #
@@ -21,6 +22,18 @@
 # its picture (the screen asks https://i.scdn.co/image/<id>).
 
 template:
+  # The Sonos speakers last chosen on a screen, so they show ticked even when Home Assistant can't tell which
+  # Sonos plays (a Sonos playing through Spotify Connect is often reported only as "Spotify Connect").
+  - trigger:
+      - trigger: event
+        event_type: spotify_search_chosen
+    sensor:
+      - name: Spotify search speakers
+        unique_id: spotify_search_speakers
+        icon: mdi:speaker-multiple
+        state: "{{ trigger.event.data.members | default([]) | length }}"
+        attributes:
+          members: "{{ trigger.event.data.members | default([]) }}"
   - trigger:
       - trigger: event
         event_type: spotify_search_pin
@@ -647,11 +660,14 @@ script:
               {%- for e in sonos if (state_attr(e, 'friendly_name') or '') | lower == src and src != '' -%}
                 {%- if ns.lead == '' -%}{%- set ns.lead = e -%}{%- endif -%}
               {%- endfor -%}
-              {%- for e in sonos if ns.lead == '' and is_state(e, 'playing')
+              {%- for e in sonos if ns.lead == '' and states(e) in ['playing', 'buffering']
                   and ((state_attr(e, 'group_members') or [e]) | first) == e -%}
                 {%- set ns.lead = e -%}
               {%- endfor -%}
-              {%- set members = (state_attr(ns.lead, 'group_members') or [ns.lead]) if ns.lead else [] -%}
+              {#- Else what was last chosen on a screen. -#}
+              {%- set kept = state_attr('sensor.spotify_search_speakers', 'members') -%}
+              {%- set kept = (kept if kept is list else []) | select('in', sonos) | list -%}
+              {%- set members = (state_attr(ns.lead, 'group_members') or [ns.lead]) if ns.lead else kept -%}
               {%- for e in sonos if states(e) not in ['unavailable', 'unknown'] -%}
                 {%- set ns.r = ns.r + [{'e': e, 'n': (state_attr(e, 'friendly_name') or e)[:28],
                     'v': ((state_attr(e, 'volume_level') | float(0)) * 100) | round(0) | int,
@@ -720,7 +736,7 @@ script:
             {%- for e in sonos if (state_attr(e, 'friendly_name') or '') | lower == src | lower and src != '' -%}
               {%- if ns.lead == '' -%}{%- set ns.lead = e -%}{%- endif -%}
             {%- endfor -%}
-            {%- for e in sonos if ns.lead == '' and is_state(e, 'playing')
+            {%- for e in sonos if ns.lead == '' and states(e) in ['playing', 'buffering']
                 and ((state_attr(e, 'group_members') or [e]) | first) == e -%}
               {%- set ns.lead = e -%}
             {%- endfor -%}
@@ -735,6 +751,9 @@ script:
               - condition: template
                 value_template: "{{ what == 'group' and chosen | length > 0 }}"
             sequence:
+              - event: spotify_search_chosen
+                event_data:
+                  members: "{{ chosen }}"
               - variables:
                   lead: "{{ playing_on if playing_on in chosen else chosen[0] }}"
                   others: "{{ chosen | reject('eq', playing_on if playing_on in chosen else chosen[0]) | list }}"
